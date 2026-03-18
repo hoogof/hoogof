@@ -4,8 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Hugo Fang · Portfolio</title>
-    <meta name="description" content="Hugo Fang — project-first portfolio with an interactive explorer." />
+    <meta name="description" content="Hugo's Portfolio" />
 
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;0,800;1,400&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="./styles.css" />
     <script defer src="./script.js"></script>
   </head>
@@ -13,17 +16,16 @@
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
 
-    <!-- Sticky navbar -->
-    <header class="nav-shell" role="banner">
-      <div class="container nav">
-        <nav class="nav-links" aria-label="Primary">
-          <a href="#top">About Me</a>
-          <a href="#featured">Featured</a>
-          <a href="#explorer">Explorer</a>
-          <a href="#skills">Experience</a>
+    <div class="layout">
+      <!-- Fixed left sidebar navigation -->
+      <aside class="sidebar" id="sidebar" role="navigation" aria-label="Main">
+        <nav class="sidebar-nav">
+          <a href="#top" class="sidebar-link">About Me</a>
+          <a href="#featured" class="sidebar-link">Featured Projects</a>
+          <a href="#explorer" class="sidebar-link">Projects Explorer</a>
+          <a href="#skills" class="sidebar-link">Experience</a>
         </nav>
-
-        <div class="nav-actions">
+        <div class="sidebar-actions">
           <button class="icon-button" id="themeToggle" type="button" aria-label="Toggle theme">
             <span class="icon icon-sun" aria-hidden="true">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -38,14 +40,22 @@
             </span>
           </button>
         </div>
-      </div>
-    </header>
+      </aside>
 
+      <button class="nav-toggle" id="navToggle" type="button" aria-label="Open menu" aria-expanded="false">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 12h18M3 6h18M3 18h18"/>
+        </svg>
+      </button>
+
+      <div class="sidebar-overlay" id="sidebarOverlay" aria-hidden="true"></div>
+
+      <div class="main-wrap">
     <main id="main">
       <section id="top" class="hero">
         <div class="container hero-grid">
           <div class="hero-card">
-            <p class="eyebrow">Portfolio</p>
+            <p class="eyebrow">My Portfolio</p>
             <h2 class="hero-title">About Me</h2>
             <p class="hero-subtitle">
               Hi! I'm <strong>Hugo</strong>, an undergrad at UC Berkeley studying Statistics &amp; Data Science.
@@ -81,7 +91,7 @@
 
           <aside class="hero-side" aria-label="Experience timeline">
             <div class="timeline-panel">
-              <h2 class="timeline-heading">Experience</h2>
+              <h2 class="timeline-heading">Timeline</h2>
               <div class="timeline" id="experienceTimeline"></div>
             </div>
           </aside>
@@ -100,11 +110,11 @@
       <section id="featured" class="section">
         <div class="container">
           <header class="section-header">
-            <h2>Featured projects</h2>
-            <p class="section-lede">A few highlights. The full list is below in the explorer.</p>
+            <h2>Featured Projects</h2>
+            <p class="section-lede">Top votes by previous visitors! Upvote your favorites in the explorer below.</p>
           </header>
 
-          <div class="featured-grid" id="featuredGrid" aria-live="polite"></div>
+          <div class="featured-podium" id="featuredGrid" aria-live="polite"></div>
         </div>
       </section>
 
@@ -112,16 +122,14 @@
         <div class="container">
           <header class="section-header">
             <h2>Project Explorer</h2>
-            <p class="section-lede">
-              Query my projects like a dataframe. Boolean index, sort, and group — just like pandas.
-            </p>
+            <p class="section-lede">Interact with my projects like a dataframe by using boolean indexing, sorting, and grouping — just like pandas.</p>
           </header>
 
           <div class="explorer-shell">
             <div class="query-bar" aria-label="Dataframe query bar">
               <div class="query-cell">
                 <span class="query-prompt" aria-hidden="true">In&nbsp;[<span id="queryCounter">1</span>]:</span>
-                <input id="queryInput" type="text" class="query-input" placeholder='df.sort("year", ascending=False)' autocomplete="off" spellcheck="false" />
+                <input id="queryInput" type="text" class="query-input" placeholder='df.sort("project", ascending=True)' autocomplete="off" spellcheck="false" />
                 <button id="queryRun" class="query-run" type="button">Run</button>
                 <button id="queryReset" class="query-reset" type="button">Reset</button>
               </div>
@@ -132,6 +140,7 @@
                 <button class="query-example" type="button" data-query='df.groupby("category").count()'>df.groupby("category").count()</button>
                 <button class="query-example" type="button" data-query='df[df["year"] == 2025]'>df[df["year"] == 2025]</button>
                 <button class="query-example" type="button" data-query='df[df["category"] == "Forecasting"]'>df[df["category"] == "Forecasting"]</button>
+                <button class="query-example" type="button" data-query='df.sort("project", ascending=True)'>df.sort("project", ascending=True)</button>
               </div>
             </div>
 
@@ -141,7 +150,7 @@
               <div id="tableView">
                 <div class="table">
                   <div class="table-head">
-                    <button class="th is-sortable" data-sort="title" type="button">Project</button>
+                    <button class="th is-sortable" data-sort="project" type="button">Project</button>
                     <button class="th is-sortable" data-sort="category" type="button">Category</button>
                     <button class="th is-sortable" data-sort="year" type="button">Year</button>
                   </div>
@@ -220,13 +229,15 @@
         </p>
       </div>
     </footer>
+      </div>
+    </div>
 
     <!-- Project details modal -->
     <div class="modal-backdrop is-hidden" id="modalBackdrop" role="presentation">
-      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalProject">
         <div class="modal-head">
           <div>
-            <h3 id="modalTitle" class="modal-title">Project</h3>
+            <h3 id="modalProject" class="modal-title">Project</h3>
             <p id="modalMeta" class="modal-meta muted"></p>
           </div>
           <button class="icon-button" id="modalClose" type="button" aria-label="Close">
@@ -253,6 +264,8 @@
             <h4>Links</h4>
             <div id="modalLinks" class="link-row"></div>
           </div>
+
+          <div class="modal-section" id="modalVoteSection"></div>
         </div>
       </div>
     </div>

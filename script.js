@@ -3,7 +3,6 @@
 
    What to customize:
    - PROJECTS array (replace with yours)
-   - Featured selection (set featured: true)
    - Your links in index.html
 
    Explorer features:
@@ -11,105 +10,233 @@
    - Clickable column headers generate queries
    - Clickable example queries
    - Table view with grouped rendering
-   - Click row to open modal detail panel
+   - Click row to open modal detail panel (voting happens inside modal)
+
+   Featured projects:
+   - Dynamically driven by upvotes from the project detail modal
+   - Top 3 most-upvoted projects shown as 1st/2nd/3rd place podium
+   - Votes persisted in localStorage (one vote per project per visitor)
    ========================================================= */
+
+const VOTES_STORAGE_KEY = "portfolio-project-votes";
+/** Which project IDs this visitor has upvoted (one vote per project per browser). */
+const USER_VOTES_STORAGE_KEY = "portfolio-user-votes";
+/** One-time migration: set to true after resetVotesToZero() runs. */
+const VOTES_MIGRATION_KEY = "portfolio-votes-migrated-v2";
 
 // ---------------------------
 // Seed data (replace with yours)
+// Each project must have a stable unique `id` for vote persistence.
 // ---------------------------
 const PROJECTS = [
   {
     id: "evsi-pipeline",
-    title: "Applied Decision Science for AB Testing",
+    project: "Applied Decision Science for AB Testing",
     category: "Research",
     year: 2025,
     impact: "Enabled early experiment stoppage; quantified information gain vs delayed deployment cost.",
     description:
       "Designed a regression-based Expected Value of Sample Information (EVSI) pipeline to evaluate A/B tests using Bayesian decision theory. Simulated 5,000 Monte Carlo runs per configuration across tiny effect sizes (\u0394 as small as 0.0001) to model posterior updates and marginal user impact, clarifying when more data is no longer worth waiting for.",
     links: { repo: "", demo: "", writeup: "" },
-    featured: true,
   },
   {
     id: "inventory-forecasting",
-    title: "Inventory Forecasting",
+    project: "Inventory Forecasting",
     category: "Forecasting",
     year: 2025,
     impact: "Benchmarked multiple models and selected best per SKU; achieved SMAPE as low as 25.82% on SKUs.",
     description:
       "Built an end-to-end inventory forecasting pipeline that preprocesses customer-uploaded data, benchmarks time-series models (ARIMA, Prophet, LSTM), and selects the optimal model per SKU. Tuned an LSTM with a dynamic learning rate and deployed the workflow on Google Cloud Platform using Docker for scalability.",
     links: { repo: "", demo: "", writeup: "" },
-    featured: true,
   },
   {
     id: "energy-forecasting",
-    title: "Energy & Solar Power Forecasting",
+    project: "Energy & Solar Power Forecasting",
     category: "Forecasting",
     year: 2025,
     impact: "Average SMAPE 11.66% (demand) and 16.49% (solar), beating SARIMAX and Prophet baselines.",
     description:
       "Built an LSTM-based forecasting model in PyTorch to predict building energy demand and solar generation. Integrated Open-Meteo weather forecasts with historical solar power generation to engineer weather-based features and tuned architecture/hyperparameters to reduce error (MAPE as low as 11.88% for energy demand).",
     links: { repo: "", demo: "", writeup: "" },
-    featured: true,
   },
   {
     id: "berkeley-data-team",
-    title: "Program Impact Analysis (Survey Data + Tableau Dashboards)",
+    project: "Program Impact Analysis (Survey Data + Tableau Dashboards)",
     category: "Analytics",
     year: 2025,
     impact: "Enabled leadership to track trends and outcomes with interactive dashboards.",
     description:
       "Cleaned and compiled multi-year survey data, aligning current cohort responses with first-year baselines to support program impact analysis. Built interactive Tableau dashboards to communicate key findings and trends to program leadership and non-technical stakeholders.",
     links: { repo: "", demo: "", writeup: "" },
-    featured: false,
   },
   {
     id: "java-game",
-    title: "Procedural World Generation in Java",
+    project: "Procedural World Generation in Java",
     category: "Algorithms",
     year: 2024,
     impact: "Procedurally generated worlds with pathfinding; robust save/load support.",
     description:
       "Designed procedurally generated 2D tiled worlds using seed-based randomness. Implemented custom data structures (priority queue and disjoint sets) to construct a connected graph of rooms, added player movement + pathfinding using Dijkstra's algorithm, and supported saving/loading game state via file I/O.",
     links: { repo: "", demo: "", writeup: "" },
-    featured: false,
-  },
-  {
-    id: "data-cleaning-toolkit",
-    title: "Survey Data Cleaning Toolkit",
-    category: "Analytics",
-    year: 2025,
-    impact: "Reduced time spent reconciling cohorts and inconsistent responses.",
-    description:
-      "Reusable helpers for cleaning and aligning multi-year survey data: schema normalization, cohort matching, and consistent output tables for dashboards and analysis.",
-    links: { repo: "", demo: "", writeup: "" },
-    featured: false,
   },
 ];
+
+// ---------------------------
+// Vote persistence (localStorage)
+// Votes: { [projectId]: number }. New projects default to 0.
+// One-time migration: wipe old vote data, reset all to 0, then persist future votes.
+// ---------------------------
+
+/** Wipes existing vote data and reinitializes all projects to 0. Run once on migration. */
+function resetVotesToZero() {
+  const zeros = {};
+  for (const p of PROJECTS) {
+    zeros[p.id] = 0;
+  }
+  saveVotes(zeros);
+  try {
+    localStorage.removeItem(USER_VOTES_STORAGE_KEY);
+    localStorage.setItem(VOTES_MIGRATION_KEY, "1");
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+function initializeVotes() {
+  // One-time migration: reset all votes to 0 if not yet migrated.
+  try {
+    if (!localStorage.getItem(VOTES_MIGRATION_KEY)) {
+      resetVotesToZero();
+    }
+  } catch (_) {
+    /* ignore */
+  }
+
+  let stored = {};
+  try {
+    const raw = localStorage.getItem(VOTES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") stored = parsed;
+    }
+  } catch (_) {
+    /* ignore */
+  }
+  const validIds = new Set(PROJECTS.map((p) => p.id));
+  const cleaned = {};
+  let hadStale = false;
+  for (const id of Object.keys(stored)) {
+    if (validIds.has(id) && typeof stored[id] === "number" && stored[id] >= 0) {
+      cleaned[id] = Math.floor(stored[id]);
+    } else {
+      hadStale = true;
+    }
+  }
+  for (const p of PROJECTS) {
+    if (!(p.id in cleaned)) cleaned[p.id] = 0;
+  }
+  if (hadStale || Object.keys(cleaned).length !== Object.keys(stored).length) {
+    saveVotes(cleaned);
+  }
+  return cleaned;
+}
+
+function getVotes() {
+  return initializeVotes();
+}
+
+function saveVotes(votes) {
+  try {
+    localStorage.setItem(VOTES_STORAGE_KEY, JSON.stringify(votes));
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+/** Merge PROJECTS with persisted vote counts. New projects get votes = 0. */
+function getProjectsWithVotes() {
+  const votes = getVotes();
+  return PROJECTS.map((p) => ({
+    ...p,
+    votes: votes[p.id] ?? 0,
+  }));
+}
+
+/**
+ * Top 3 projects by vote count.
+ * Tie-break: higher year first, then alphabetical by project name.
+ */
+function getRankedProjects() {
+  const projects = getProjectsWithVotes();
+  const sorted = [...projects].sort((a, b) => {
+    if (b.votes !== a.votes) return b.votes - a.votes;
+    if (b.year !== a.year) return b.year - a.year;
+    return String(a.project).localeCompare(String(b.project));
+  });
+  return sorted.slice(0, 3);
+}
+
+/** Returns whether this visitor has already upvoted the given project. */
+function hasUserVoted(projectId) {
+  try {
+    const raw = localStorage.getItem(USER_VOTES_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && parsed[projectId] === true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function upvoteProject(projectId) {
+  if (hasUserVoted(projectId)) return;
+  const userVotes = {};
+  try {
+    const raw = localStorage.getItem(USER_VOTES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") Object.assign(userVotes, parsed);
+    }
+  } catch (_) {
+    /* ignore */
+  }
+  userVotes[projectId] = true;
+  try {
+    localStorage.setItem(USER_VOTES_STORAGE_KEY, JSON.stringify(userVotes));
+  } catch (_) {
+    /* ignore */
+  }
+  const votes = getVotes();
+  votes[projectId] = (votes[projectId] ?? 0) + 1;
+  saveVotes(votes);
+  renderFeaturedProjects();
+  renderModalVoteSection(projectId);
+}
 
 const EXPERIENCE = [
   {
     role: "Data Consultant",
     org: "Intuit",
     date: "Aug 2025 – Dec 2025",
-    desc: "Bayesian A/B testing pipeline with EVSI and Monte Carlo simulation",
+    desc: "Bayesian A/B testing pipeline using EVSI",
   },
   {
     role: "Data Science Intern",
     org: "FeatureBox AI",
     date: "May 2025 – Aug 2025",
-    desc: "End-to-end inventory forecasting; ARIMA, Prophet, LSTM benchmarking on GCP",
+    desc: "End-to-end inventory forecasting using SARIMAX, Prophet, LSTM",
   },
   {
     role: "Data Science Intern",
     org: "Intertie Incorporated",
     date: "Jan 2025 – May 2025",
-    desc: "LSTM energy demand & solar generation forecasting in PyTorch",
+    desc: "LSTM forecasting for energy demand & solar generation in PyTorch",
   },
   {
     role: "Data Analyst",
     org: "UC Berkeley Data Team",
     date: "Mar 2025 – Present",
-    desc: "Survey data analysis and Tableau dashboards for program impact",
+    desc: "Data cleaning and creating Tableau dashboards",
   },
 ];
 
@@ -151,15 +278,20 @@ const els = {
 
   modalBackdrop: $("#modalBackdrop"),
   modalClose: $("#modalClose"),
-  modalTitle: $("#modalTitle"),
+  modalProject: $("#modalProject"),
   modalMeta: $("#modalMeta"),
   modalDescription: $("#modalDescription"),
   modalImpact: $("#modalImpact"),
   modalLinks: $("#modalLinks"),
+  modalVoteSection: $("#modalVoteSection"),
 
   themeToggle: $("#themeToggle"),
   iconSun: null,
   iconMoon: null,
+
+  sidebar: $("#sidebar"),
+  navToggle: $("#navToggle"),
+  sidebarOverlay: $("#sidebarOverlay"),
 
   experienceTimeline: $("#experienceTimeline"),
 
@@ -171,7 +303,7 @@ const els = {
 // ---------------------------
 // Query engine
 // ---------------------------
-const VALID_COLUMNS = ["title", "category", "year"];
+const VALID_COLUMNS = ["project", "category", "year"];
 let queryCounter = 0;
 
 function parseQuery(raw) {
@@ -223,7 +355,7 @@ function parseQuery(raw) {
 
   return {
     type: "error",
-    message: 'Unrecognized query. Try df.sort("year"), df.groupby("category").count(), or df[df["year"] == 2025]',
+    message: 'Unrecognized query. Try df.sort("year"), df.groupby("category").count(), or df[df["project"] == "Project Name"]',
   };
 }
 
@@ -332,13 +464,13 @@ function makeRow(p) {
   row.className = "row is-clickable";
   row.role = "row";
   row.tabIndex = 0;
-  row.setAttribute("aria-label", `Open project details: ${p.title}`);
+  row.setAttribute("aria-label", `Open project details: ${p.project}`);
   row.addEventListener("click", () => openModal(p));
   row.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") openModal(p);
   });
   row.innerHTML = `
-    ${cellHtml("Project", `<strong>${escapeHtml(p.title)}</strong>`)}
+    ${cellHtml("Project", `<strong>${escapeHtml(p.project)}</strong>`)}
     ${cellHtml("Category", escapeHtml(p.category))}
     ${cellHtml("Year", escapeHtml(p.year))}
   `;
@@ -348,7 +480,7 @@ function makeRow(p) {
 // ---------------------------
 // Query bar interactions
 // ---------------------------
-function executeQuery() {
+function executeQuery(skipCounter = false) {
   const raw = els.queryInput.value;
   const parsed = parseQuery(raw);
 
@@ -359,9 +491,11 @@ function executeQuery() {
   }
 
   els.queryError.classList.add("is-hidden");
-  queryCounter++;
-  if (els.queryCounter) els.queryCounter.textContent = queryCounter;
-  const result = applyQuery(parsed, PROJECTS);
+  if (!skipCounter) {
+    queryCounter++;
+    if (els.queryCounter) els.queryCounter.textContent = queryCounter;
+  }
+  const result = applyQuery(parsed, getProjectsWithVotes());
   renderResults(result, parsed);
 }
 
@@ -456,8 +590,9 @@ function init() {
   els.yearNow.textContent = new Date().getFullYear();
 
   initTheme();
+  initSidebar();
   renderTimeline();
-  renderFeatured();
+  renderFeaturedProjects();
   initQueryBar();
   initKeyboardShortcuts();
   initTableHeaderSorting();
@@ -465,6 +600,46 @@ function init() {
 
   executeQuery();
   animateStats();
+}
+
+// ---------------------------
+// Sidebar (vertical nav + mobile drawer)
+// ---------------------------
+function initSidebar() {
+  const { sidebar, navToggle, sidebarOverlay } = els;
+  if (!sidebar || !navToggle) return;
+
+  function openSidebar() {
+    sidebar?.classList.add("is-open");
+    sidebarOverlay?.classList.add("is-visible");
+    navToggle?.setAttribute("aria-label", "Close menu");
+    navToggle?.setAttribute("aria-expanded", "true");
+  }
+
+  function closeSidebar() {
+    sidebar?.classList.remove("is-open");
+    sidebarOverlay?.classList.remove("is-visible");
+    navToggle?.setAttribute("aria-label", "Open menu");
+    navToggle?.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleSidebar() {
+    if (sidebar?.classList.contains("is-open")) closeSidebar();
+    else openSidebar();
+  }
+
+  navToggle.addEventListener("click", toggleSidebar);
+  sidebarOverlay?.addEventListener("click", closeSidebar);
+
+  $all(".sidebar-link").forEach((link) => {
+    link.addEventListener("click", () => {
+      if (window.matchMedia("(max-width: 900px)").matches) closeSidebar();
+    });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && sidebar?.classList.contains("is-open")) closeSidebar();
+  });
 }
 
 // ---------------------------
@@ -500,45 +675,50 @@ function updateThemeIcons() {
 }
 
 // ---------------------------
-// Featured section
+// Featured section (dynamic podium from votes)
 // ---------------------------
-function renderFeatured() {
-  const featured = PROJECTS.filter((p) => p.featured).slice(0, 3);
+function renderFeaturedProjects() {
+  const ranked = getRankedProjects();
+  const labels = ["1st Place", "2nd Place", "3rd Place"];
 
   els.featuredGrid.innerHTML = "";
-  for (const p of featured) {
+  ranked.forEach((p, i) => {
+    const rank = i + 1;
     const card = document.createElement("article");
-    card.className = "featured-card";
+    card.className = `featured-card podium-${rank}`;
     card.tabIndex = 0;
     card.role = "button";
-    card.setAttribute("aria-label", `Open project details: ${p.title}`);
+    card.setAttribute("aria-label", `Open project details: ${p.project}`);
     card.addEventListener("click", () => openModal(p));
     card.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") openModal(p);
     });
 
     card.innerHTML = `
-      <h3>${escapeHtml(p.title)}</h3>
-      <p class="meta">${escapeHtml(p.category)} \u00b7 ${escapeHtml(p.year)}</p>
-      <p class="muted">${escapeHtml(p.description)}</p>
+      <span class="podium-label">${labels[i]}</span>
+      <h3>${escapeHtml(p.project)}</h3>
+      <p class="podium-meta">${escapeHtml(p.category)} \u00b7 ${escapeHtml(p.year)} \u00b7 <strong>${p.votes ?? 0}</strong> votes</p>
+      <p class="muted podium-impact">${escapeHtml(p.impact)}</p>
       <div class="actions">
         <button class="button subtle" type="button">View details</button>
       </div>
     `;
 
     els.featuredGrid.appendChild(card);
-  }
+  });
 }
 
 // ---------------------------
 // Modal
 // ---------------------------
 let lastFocusedEl = null;
+let currentModalProjectId = null;
 
 function openModal(project) {
   lastFocusedEl = document.activeElement;
+  currentModalProjectId = project.id;
 
-  els.modalTitle.textContent = project.title;
+  els.modalProject.textContent = project.project;
   els.modalMeta.textContent = `${project.category} \u00b7 ${project.year}`;
   els.modalDescription.textContent = project.description;
   els.modalImpact.textContent = project.impact;
@@ -548,13 +728,52 @@ function openModal(project) {
   if (links.repo) linkItems.push(linkButton("Repository", links.repo));
   if (links.demo) linkItems.push(linkButton("Live demo", links.demo));
   if (links.writeup) linkItems.push(linkButton("Write-up", links.writeup));
-  if (!linkItems.length) linkItems.push(`<span class="muted">No public links for this project.</span>`);
+  // Fallback when no links available (e.g. NDA, internal projects)
+  if (!linkItems.length) linkItems.push(`<span class="muted">N/A -- likely due to NDA or other restrictions :(</span>`);
   els.modalLinks.innerHTML = linkItems.join("");
+
+  renderModalVoteSection(project.id);
 
   els.modalBackdrop.classList.remove("is-hidden");
   els.modalBackdrop.addEventListener("click", onBackdropClick);
   els.modalClose.addEventListener("click", closeModal);
   els.modalClose.focus();
+}
+
+/** Renders vote count and Upvote button in the modal. Call after openModal or after upvote. */
+function renderModalVoteSection(projectId) {
+  if (!els.modalVoteSection || currentModalProjectId !== projectId) return;
+  const votes = getVotes();
+  const voteCount = votes[projectId] ?? 0;
+  const voted = hasUserVoted(projectId);
+  const p = PROJECTS.find((x) => x.id === projectId);
+  const label = p ? p.project : "Project";
+
+  els.modalVoteSection.innerHTML = `
+    <h4>Vote</h4>
+    <div class="modal-vote">
+      <span class="modal-vote-count">${voteCount} vote${voteCount === 1 ? "" : "s"}</span>
+      <button type="button" class="button modal-upvote-btn ${voted ? "is-voted" : ""}" ${voted ? "disabled" : ""}
+        data-project-id="${escapeAttr(projectId)}"
+        aria-label="${voted ? `Already voted for ${escapeAttr(label)}` : `Upvote ${escapeAttr(label)}`}">
+        <span class="upvote-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/>
+          </svg>
+        </span>
+        ${voted ? "Voted" : "Upvote"}
+      </button>
+    </div>
+  `;
+
+  const btn = els.modalVoteSection.querySelector(".modal-upvote-btn");
+  if (btn && !voted) {
+    btn.addEventListener("click", () => {
+      upvoteProject(projectId);
+      els.modalVoteSection?.classList.add("vote-success");
+      setTimeout(() => els.modalVoteSection?.classList.remove("vote-success"), 400);
+    });
+  }
 }
 
 function onBackdropClick(e) {
@@ -566,6 +785,7 @@ function closeModal() {
   els.modalBackdrop.classList.add("is-hidden");
   els.modalBackdrop.removeEventListener("click", onBackdropClick);
   els.modalClose.removeEventListener("click", closeModal);
+  currentModalProjectId = null;
   if (lastFocusedEl && typeof lastFocusedEl.focus === "function") lastFocusedEl.focus();
 }
 
@@ -914,7 +1134,7 @@ function createPhysicsSim({ canvas, ctx, dpr, tools }) {
     } else {
       const label = shortenLabel(b.name);
       ctx2.fillStyle = text;
-      ctx2.font = `800 ${params.textSize}px ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial`;
+      ctx2.font = `800 ${params.textSize}px "JetBrains Mono", system-ui, sans-serif`;
       ctx2.textAlign = "center";
       ctx2.textBaseline = "middle";
       ctx2.fillText(label, x, y);
